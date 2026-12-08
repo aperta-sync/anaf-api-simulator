@@ -267,17 +267,15 @@ curl -X PATCH http://localhost:3003/simulation/config \
   -d '{ "latencyMs": 500, "errorRate": 10 }'
 ```
 
-### Registering Companies
+### Seeding Companies
 
-Register your own test companies so the VAT lookup answers their CUIs with your name, address and VAT status. Registering a CUI again updates it, and a CUI that fails the checksum rejects the whole batch. `county` and `vatPayer` are optional (`vatPayer` defaults to `true`).
+Seed your own test companies so the VAT lookup answers their CUIs with your name, address and VAT status. Seeding a CUI again updates it, and a CUI that fails the checksum rejects the whole batch with a `400`, seeding none of it. `countryCode` and `vatPayer` are optional (`vatPayer` defaults to `true`).
 
 ```bash
-curl -X POST http://localhost:3003/developer-portal/api/internal/companies \
-  -H "Content-Type: application/json" \
-  -d '{ "companies": [{ "cui": "RO89123404", "name": "Atelierul Fictiv SRL", "address": "Str. Inventata 7, Cluj-Napoca", "city": "Cluj-Napoca", "vatPayer": true }] }'
+curl -X POST http://localhost:3003/simulation/seed   -H "Content-Type: application/json"   -d '{ "companies": [{ "cui": "RO89123404", "name": "Atelierul Fictiv SRL", "address": "Str. Inventata 7, Cluj-Napoca", "city": "Cluj-Napoca", "county": "Cluj", "vatPayer": true }] }'
 ```
 
-Once any company is registered, generated received invoices (`ANAF_MOCK_AUTO_TRAFFIC`) name only registered companies as suppliers, and uploaded invoices name a registered company as the customer. With `ANAF_MOCK_STRICT_VAT=true`, a CUI that is neither registered nor seeded returns as `notFound`.
+Companies seeded this way become the counterparties of generated and uploaded invoices. Once any company is seeded, generated received invoices (`ANAF_MOCK_AUTO_TRAFFIC`) name only seeded companies as suppliers, and uploaded invoices name a seeded company other than the uploader as the customer. Built-in presets (`ANAF_MOCK_BOOTSTRAP_PRESET`, `POST /simulation/seed/preset`) and `ANAF_MOCK_BOOTSTRAP_CUIS` never count, and a preset reload that overwrites a seeded CUI takes it out of the counterparties. Until a company is seeded, invoices draw their counterparties from every known company, as before. With `ANAF_MOCK_STRICT_VAT=true`, a CUI that is neither seeded nor in a preset returns as `notFound`.
 
 ### Testing
 
