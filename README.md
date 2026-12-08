@@ -267,6 +267,18 @@ curl -X PATCH http://localhost:3003/simulation/config \
   -d '{ "latencyMs": 500, "errorRate": 10 }'
 ```
 
+### Registering Companies
+
+Register your own test companies so the VAT lookup answers their CUIs with your name, address and VAT status. Registering a CUI again updates it, and a CUI that fails the checksum rejects the whole batch. `county` and `vatPayer` are optional (`vatPayer` defaults to `true`).
+
+```bash
+curl -X POST http://localhost:3003/developer-portal/api/internal/companies \
+  -H "Content-Type: application/json" \
+  -d '{ "companies": [{ "cui": "RO89123404", "name": "Atelierul Fictiv SRL", "address": "Str. Inventata 7, Cluj-Napoca", "city": "Cluj-Napoca", "vatPayer": true }] }'
+```
+
+Once any company is registered, generated received invoices (`ANAF_MOCK_AUTO_TRAFFIC`) name only registered companies as suppliers. With `ANAF_MOCK_STRICT_VAT=true`, a CUI that is neither registered nor seeded returns as `notFound`.
+
 ### Testing
 
 - **Unit Tests:** `npm run test`

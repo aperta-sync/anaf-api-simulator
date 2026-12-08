@@ -9,6 +9,7 @@ import {
 } from '@jest/globals';
 import { RomanianCompanyNameGenerator } from './romanian-company-name.generator';
 import { SimulationEngineService } from './simulation-engine.service';
+import { RedisControlStateStoreService } from '../../infrastructure/persistence/redis-control-state-store.service';
 
 const ENV_KEYS = [
   'ANAF_MOCK_BOOTSTRAP_PRESET',
@@ -106,6 +107,46 @@ describe('SimulationEngineService', () => {
         vatPayer: true,
       }),
     ).toThrow(BadRequestException);
+  });
+
+  it('keeps registered companies, and that they were registered, across a restart', async () => {
+    const saved = new Map<string, unknown>();
+    const store = {
+      readJson: async (key: string) => saved.get(key),
+      writeJson: async (key: string, value: unknown) => {
+        saved.set(key, JSON.parse(JSON.stringify(value)));
+      },
+    } as unknown as RedisControlStateStoreService;
+
+    const first = new SimulationEngineService(
+      new RomanianCompanyNameGenerator(),
+      store,
+    );
+    await first.onModuleInit();
+    first.registerCompanies([
+      {
+        cui: '89123412',
+        name: 'Brutaria Imaginara SRL',
+        address: 'Str. Nicaieri 3, Iasi',
+        city: 'Iasi',
+        vatPayer: false,
+      },
+    ]);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const restarted = new SimulationEngineService(
+      new RomanianCompanyNameGenerator(),
+      store,
+    );
+    await restarted.onModuleInit();
+
+    expect(restarted.getCompany('89123412')).toMatchObject({
+      name: 'Brutaria Imaginara SRL',
+      vatPayer: false,
+    });
+    expect(
+      restarted.getRegisteredCompanies().map((company) => company.cui),
+    ).toEqual(['RO89123412']);
   });
 
   it('clamps and toggles runtime config values consistently', () => {

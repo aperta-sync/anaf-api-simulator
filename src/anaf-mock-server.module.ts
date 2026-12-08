@@ -9,6 +9,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { McpModule } from './mcp/mcp.module';
 import { DeveloperPortalCommandHttpController } from './simulation/developer-portal/commands/developer-portal.command.http.controller';
 import { DeveloperPortalIdentityCommandHttpController } from './simulation/developer-portal/commands/developer-portal.identity.command.http.controller';
+import { DeveloperPortalCompanyCommandHttpController } from './simulation/developer-portal/commands/developer-portal.company.command.http.controller';
 import { OAuthCommandHttpController } from './simulation/oauth/commands/oauth.command.http.controller';
 import { SimulationCommandHttpController } from './simulation/simulation/commands/simulation.command.http.controller';
 import { FaultInjectorMiddleware } from './simulation/infrastructure/middleware/fault-injector.middleware';
@@ -42,6 +43,7 @@ import { AnafRateLimitService } from './simulation/application/services/anaf-rat
   controllers: [
     DeveloperPortalCommandHttpController,
     DeveloperPortalIdentityCommandHttpController,
+    DeveloperPortalCompanyCommandHttpController,
     OAuthCommandHttpController,
     SimulationCommandHttpController,
     MessagesCommandHttpController,

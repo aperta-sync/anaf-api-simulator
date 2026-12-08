@@ -638,6 +638,146 @@ describe('AnafMockServer (e2e)', () => {
     expect(response.text).toContain('errorMessage=');
   });
 
+  describe('company registration', () => {
+    const vatPayer = {
+      cui: 'RO89123404',
+      name: 'Atelierul Fictiv de Test SRL',
+      address: 'Str. Inventata 7, Cluj-Napoca',
+      city: 'Cluj-Napoca',
+      vatPayer: true,
+    };
+    const nonPayer = {
+      cui: '89123412',
+      name: 'Brutaria Imaginara SRL',
+      address: 'Str. Nicaieri 3, Iasi',
+      city: 'Iasi',
+      vatPayer: false,
+    };
+
+    it('answers the VAT lookup for a registered company with its name, address and VAT status', async () => {
+      await registerCompanies([vatPayer, nonPayer]).expect(200);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/PlatitorTvaRest/v9/tva')
+        .send([
+          { cui: 89123404, data: '2026-04-08' },
+          { cui: '89123412', data: '2026-04-08' },
+        ])
+        .expect(200);
+
+      expect(response.body.notFound).toEqual([]);
+      expect(response.body.found).toHaveLength(2);
+      const [payer, nonPayerRecord] = response.body.found;
+      expect(payer.date_generale).toMatchObject({
+        cui: 89123404,
+        denumire: vatPayer.name,
+        adresa: vatPayer.address,
+      });
+      expect(payer.inregistrare_scop_Tva.scpTVA).toBe(true);
+      expect(nonPayerRecord.date_generale).toMatchObject({
+        cui: 89123412,
+        denumire: nonPayer.name,
+        adresa: nonPayer.address,
+      });
+      expect(nonPayerRecord.inregistrare_scop_Tva.scpTVA).toBe(false);
+    });
+
+    it('updates an already registered company instead of failing', async () => {
+      await registerCompanies([vatPayer]).expect(200);
+      await registerCompanies([
+        { ...vatPayer, name: 'Atelierul Fictiv Redenumit SRL' },
+      ]).expect(200);
+
+      const response = await request(app.getHttpServer())
+        .post('/api/PlatitorTvaRest/v9/tva')
+        .send([{ cui: vatPayer.cui, data: '2026-04-08' }])
+        .expect(200);
+
+      expect(response.body.found[0].date_generale.denumire).toBe(
+        'Atelierul Fictiv Redenumit SRL',
+      );
+
+      await registerCompanies([vatPayer]).expect(200);
+    });
+
+    it('rejects a batch with a CUI that fails the checksum and registers none of it', async () => {
+      await registerCompanies([
+        { ...nonPayer, cui: '89123447', name: 'Nu Trebuie Inregistrata SRL' },
+        { ...vatPayer, cui: 'RO89123405' },
+      ]).expect(400);
+
+      await updateConfig({ strictVatLookup: true });
+      const response = await request(app.getHttpServer())
+        .post('/api/PlatitorTvaRest/v9/tva')
+        .send([{ cui: '89123447', data: '2026-04-08' }])
+        .expect(404);
+      await updateConfig({ strictVatLookup: false });
+
+      expect(response.body.notFound).toEqual(['89123447']);
+    });
+
+    it('returns an unregistered checksum-valid CUI as notFound while registered and built-in CUIs are found', async () => {
+      await registerCompanies([vatPayer]).expect(200);
+      await updateConfig({ strictVatLookup: true });
+
+      const response = await request(app.getHttpServer())
+        .post('/api/PlatitorTvaRest/v9/tva')
+        .send([
+          { cui: vatPayer.cui, data: '2026-04-08' },
+          { cui: 'RO89123439', data: '2026-04-08' },
+          { cui: 'RO10000008', data: '2026-04-08' },
+        ])
+        .expect(200);
+
+      await updateConfig({ strictVatLookup: false });
+
+      expect(response.body.notFound).toEqual(['RO89123439']);
+      expect(
+        response.body.found.map(
+          (record: { date_generale: { cui: number } }) =>
+            record.date_generale.cui,
+        ),
+      ).toEqual([89123404, 10000008]);
+    });
+
+    it('lets the ownership endpoint grant registered CUIs, with or without the RO prefix', async () => {
+      await registerCompanies([vatPayer, nonPayer]).expect(200);
+
+      const response = await request(app.getHttpServer())
+        .patch(
+          '/developer-portal/api/internal/identities/id_ion_popescu/ownership',
+        )
+        .send({ authorizedCuis: [vatPayer.cui, nonPayer.cui] })
+        .expect(200);
+
+      expect(response.body.identity.authorizedCuis).toEqual([
+        'RO89123404',
+        'RO89123412',
+      ]);
+
+      const ionToken = await issueAccessTokenForIdentity('id_ion_popescu');
+      await request(app.getHttpServer())
+        .get(
+          '/prod/FCTEL/rest/listaMesajeFactura?cif=89123412&zile=30&filtru=P',
+        )
+        .set('Authorization', `Bearer ${ionToken}`)
+        .expect(200);
+
+      await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
+    });
+  });
+
+  /**
+   * Registers companies through the internal developer-portal endpoint.
+   * @param companies Company registration payloads.
+   * @returns The pending supertest request.
+   */
+  function registerCompanies(companies: Array<Record<string, unknown>>) {
+    return request(app.getHttpServer())
+      .post('/developer-portal/api/internal/companies')
+      .send({ companies });
+  }
+
   /**
    * Executes updateConfig.
    * @param config Value for config.

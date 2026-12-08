@@ -62,6 +62,19 @@ export class UpdateMockIdentityOwnershipCommand {
 }
 
 /**
+ * Registers companies for the VAT lookup, updating any already registered.
+ */
+export class RegisterCompaniesCommand {
+  /**
+   * Creates an instance of RegisterCompaniesCommand.
+   * @param companies Value for companies.
+   */
+  constructor(
+    public readonly companies: SimulationTypes.RegisterCompanyRequest[],
+  ) {}
+}
+
+/**
  * Resets runtime portal-managed config and app data to startup defaults.
  */
 export class ResetPortalStateCommand {}

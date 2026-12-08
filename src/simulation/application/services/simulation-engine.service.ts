@@ -12,6 +12,7 @@ interface PersistedSimulationRuntimeState {
   config?: Partial<SimulationTypes.SimulationConfig>;
   registry?: SimulationTypes.CompanyProfile[];
   generatedCompanies?: SimulationTypes.CompanyProfile[];
+  registeredCuis?: string[];
 }
 
 /**
@@ -151,6 +152,8 @@ export class SimulationEngineService implements OnModuleInit {
     string,
     SimulationTypes.CompanyProfile
   >();
+  /** Numeric CUIs registered through the internal endpoint, as opposed to presets or bootstrap. */
+  private readonly registeredCuis = new Set<string>();
 
   private simulationConfig: SimulationTypes.SimulationConfig;
 
@@ -303,6 +306,51 @@ export class SimulationEngineService implements OnModuleInit {
     company: SimulationTypes.SeedCompanyRequest,
   ): SimulationTypes.CompanyProfile {
     return this.seedCompanyInternal(company, true);
+  }
+
+  /**
+   * Registers companies, or updates them when already present. The whole
+   * batch is checked first, so an invalid CUI registers none of it.
+   *
+   * @param companies Company registration payloads.
+   * @returns Registered company profiles.
+   */
+  registerCompanies(
+    companies: SimulationTypes.RegisterCompanyRequest[],
+  ): SimulationTypes.CompanyProfile[] {
+    const invalid = companies.find(
+      (company) => !this.isValidRomanianCui(company.cui),
+    );
+    if (invalid) {
+      throw new BadRequestException(
+        `Invalid Romanian CUI checksum: ${invalid.cui}`,
+      );
+    }
+
+    const registered = companies.map((company) => {
+      const profile = this.seedCompanyInternal(
+        { ...company, county: company.county ?? '' },
+        false,
+      );
+      this.registeredCuis.add(profile.numericCui);
+      return profile;
+    });
+    this.persistRuntimeStateAsync();
+    return registered;
+  }
+
+  /**
+   * Returns the companies registered through the internal endpoint.
+   *
+   * @returns Registered company profiles, in registration order.
+   */
+  getRegisteredCompanies(): SimulationTypes.CompanyProfile[] {
+    return [...this.registeredCuis]
+      .map((numericCui) => this.registry.get(numericCui))
+      .filter(
+        (profile): profile is SimulationTypes.CompanyProfile =>
+          profile !== undefined,
+      );
   }
 
   /**
@@ -672,6 +720,15 @@ export class SimulationEngineService implements OnModuleInit {
       }
     }
 
+    if (Array.isArray(persisted.registeredCuis)) {
+      this.registeredCuis.clear();
+      for (const numericCui of persisted.registeredCuis) {
+        if (this.registry.has(String(numericCui))) {
+          this.registeredCuis.add(String(numericCui));
+        }
+      }
+    }
+
     if (this.registry.size > 0 || this.generatedCompanies.size > 0) {
       this.logger.log(
         `Restored simulation runtime state from Redis (${this.registry.size} seeded, ${this.generatedCompanies.size} generated companies).`,
@@ -698,6 +755,7 @@ export class SimulationEngineService implements OnModuleInit {
       config: this.getConfig(),
       registry: [...this.registry.values()],
       generatedCompanies: [...this.generatedCompanies.values()],
+      registeredCuis: [...this.registeredCuis],
     };
 
     await this.controlStateStore.writeJson(
@@ -731,7 +789,8 @@ export class SimulationEngineService implements OnModuleInit {
     const county = String(candidate.county ?? '').trim();
     const address = String(candidate.address ?? '').trim();
 
-    if (!name || !city || !county || !address) {
+    // A registered company may have no county.
+    if (!name || !city || !address) {
       return undefined;
     }
 

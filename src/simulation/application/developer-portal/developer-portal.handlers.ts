@@ -15,6 +15,7 @@ import {
 } from './developer-portal.queries';
 import {
   ResetPortalStateCommand,
+  RegisterCompaniesCommand,
   RegisterMockApplicationCommand,
   RemoveMockApplicationCommand,
   UpdateMockIdentityOwnershipCommand,
@@ -139,6 +140,31 @@ export class UpdateMockIdentityOwnershipHandler implements ICommandHandler<
       command.identityId,
       command.authorizedCuis,
     );
+  }
+}
+
+/**
+ * Handles registration of companies the VAT lookup should answer for.
+ */
+@CommandHandler(RegisterCompaniesCommand)
+@Injectable()
+export class RegisterCompaniesHandler implements ICommandHandler<
+  RegisterCompaniesCommand,
+  SimulationTypes.CompanyProfile[]
+> {
+  /**
+   * Creates an instance of RegisterCompaniesHandler.
+   * @param simulationEngine Value for simulationEngine.
+   */
+  constructor(private readonly simulationEngine: SimulationEngineService) {}
+
+  /**
+   * Registers the companies, updating any already present.
+   */
+  async execute(
+    command: RegisterCompaniesCommand,
+  ): Promise<SimulationTypes.CompanyProfile[]> {
+    return this.simulationEngine.registerCompanies(command.companies);
   }
 }
 
@@ -343,6 +369,7 @@ export const DEVELOPER_PORTAL_CQRS_HANDLERS = [
   UpdateMockApplicationHandler,
   RemoveMockApplicationHandler,
   UpdateMockIdentityOwnershipHandler,
+  RegisterCompaniesHandler,
   ResetPortalStateHandler,
   ListInternalCompaniesHandler,
   ListInternalMessagesHandler,

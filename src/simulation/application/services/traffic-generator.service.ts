@@ -444,7 +444,9 @@ export class TrafficGeneratorService implements OnModuleInit {
   }
 
   /**
-   * Picks a supplier company distinct from beneficiary.
+   * Picks a supplier company distinct from beneficiary. Once any company has
+   * been registered, only registered companies are suppliers, so a generated
+   * invoice never names a preset or synthetic company.
    *
    * @param cifBeneficiar Beneficiary numeric CUI.
    * @returns Supplier profile when available.
@@ -452,9 +454,14 @@ export class TrafficGeneratorService implements OnModuleInit {
   private pickSupplier(
     cifBeneficiar: string,
   ): SimulationTypes.CompanyProfile | undefined {
-    const candidates = this.simulationEngine
-      .getKnownCompanies()
-      .filter((company) => company.numericCui !== cifBeneficiar);
+    const registered = this.simulationEngine.getRegisteredCompanies();
+    const pool =
+      registered.length > 0
+        ? registered
+        : this.simulationEngine.getKnownCompanies();
+    const candidates = pool.filter(
+      (company) => company.numericCui !== cifBeneficiar,
+    );
 
     if (!candidates.length) {
       return undefined;
