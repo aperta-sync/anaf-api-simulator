@@ -266,6 +266,40 @@ describe('TrafficGeneratorService', () => {
     ).toEqual(new Set(['89123412', '89123420']));
   });
 
+  it('names only a registered company, never the supplier, as the customer of an uploaded invoice', () => {
+    simulationEngine.loadSeedPreset('anaf-large');
+    const [supplier, other] = simulationEngine.registerCompanies([
+      {
+        cui: 'RO89123404',
+        name: 'Atelierul Fictiv de Test SRL',
+        address: 'Str. Inventata 7, Cluj-Napoca',
+        city: 'Cluj-Napoca',
+        vatPayer: true,
+      },
+      {
+        cui: '89123412',
+        name: 'Brutaria Imaginara SRL',
+        address: 'Str. Nicaieri 3, Iasi',
+        city: 'Iasi',
+        vatPayer: false,
+      },
+    ]);
+
+    expect(service.pickUploadCustomer(supplier).numericCui).toBe(
+      other.numericCui,
+    );
+  });
+
+  it('keeps the first other known company as the upload customer when none is registered', () => {
+    const supplier = simulationEngine.getCompany('RO10079193');
+    if (!supplier) throw new Error('core preset company missing');
+    const expected = simulationEngine
+      .getKnownCompanies()
+      .find((c) => c.numericCui !== supplier.numericCui);
+
+    expect(service.pickUploadCustomer(supplier)).toEqual(expected);
+  });
+
   it('seeds startup messages when bootstrap preset is enabled', async () => {
     process.env.ANAF_MOCK_BOOTSTRAP_PRESET = 'anaf-core';
 

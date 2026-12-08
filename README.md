@@ -277,7 +277,7 @@ curl -X POST http://localhost:3003/developer-portal/api/internal/companies \
   -d '{ "companies": [{ "cui": "RO89123404", "name": "Atelierul Fictiv SRL", "address": "Str. Inventata 7, Cluj-Napoca", "city": "Cluj-Napoca", "vatPayer": true }] }'
 ```
 
-Once any company is registered, generated received invoices (`ANAF_MOCK_AUTO_TRAFFIC`) name only registered companies as suppliers. With `ANAF_MOCK_STRICT_VAT=true`, a CUI that is neither registered nor seeded returns as `notFound`.
+Once any company is registered, generated received invoices (`ANAF_MOCK_AUTO_TRAFFIC`) name only registered companies as suppliers, and uploaded invoices name a registered company as the customer. With `ANAF_MOCK_STRICT_VAT=true`, a CUI that is neither registered nor seeded returns as `notFound`.
 
 ### Testing
 

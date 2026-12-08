@@ -25,7 +25,7 @@ export class DeveloperPortalCompanyCommandHttpController {
     summary: 'Register companies with the VAT lookup',
     description:
       'Registers each company so the VAT lookup answers its CUI with this name, address and VAT status. ' +
-      'Registering a CUI again updates it. Once any company is registered, generated received invoices name only registered companies as suppliers.',
+      'Registering a CUI again updates it. Once any company is registered, generated received invoices name only registered companies as suppliers, and uploaded invoices name a registered company as the customer.',
   })
   @ApiResponse({ status: 200, description: 'The registered company profiles' })
   @ApiResponse({

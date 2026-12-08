@@ -701,19 +701,24 @@ describe('AnafMockServer (e2e)', () => {
     });
 
     it('rejects a batch with a CUI that fails the checksum and registers none of it', async () => {
+      // 89123447 passes the checksum; RO89123405 fails it (RO89123404 passes).
+      const validBatchMate = '89123447';
+      const failsChecksum = 'RO89123405';
       await registerCompanies([
-        { ...nonPayer, cui: '89123447', name: 'Nu Trebuie Inregistrata SRL' },
-        { ...vatPayer, cui: 'RO89123405' },
+        { ...nonPayer, cui: validBatchMate, name: 'Nu Trebuie Inregistrata SRL' },
+        { ...vatPayer, cui: failsChecksum },
       ]).expect(400);
 
+      // Strict mode, so the valid batch-mate is found only if it was registered.
       await updateConfig({ strictVatLookup: true });
       const response = await request(app.getHttpServer())
         .post('/api/PlatitorTvaRest/v9/tva')
-        .send([{ cui: '89123447', data: '2026-04-08' }])
+        .send([{ cui: validBatchMate, data: '2026-04-08' }])
         .expect(404);
       await updateConfig({ strictVatLookup: false });
 
-      expect(response.body.notFound).toEqual(['89123447']);
+      expect(response.body.found).toEqual([]);
+      expect(response.body.notFound).toEqual([validBatchMate]);
     });
 
     it('returns an unregistered checksum-valid CUI as notFound while registered and built-in CUIs are found', async () => {
@@ -762,6 +767,49 @@ describe('AnafMockServer (e2e)', () => {
         )
         .set('Authorization', `Bearer ${ionToken}`)
         .expect(200);
+
+      await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
+    });
+
+    it('names a registered company other than the supplier as the customer of an uploaded invoice', async () => {
+      await registerCompanies([vatPayer, nonPayer]).expect(200);
+      await updateIdentityOwnership('id_ion_popescu', [vatPayer.cui]);
+      const ionToken = await issueAccessTokenForIdentity('id_ion_popescu');
+
+      const uploadResponse = await request(app.getHttpServer())
+        .post(`/prod/FCTEL/rest/upload?standard=UBL&cif=${vatPayer.cui}`)
+        .set('Authorization', `Bearer ${ionToken}`)
+        .set('Content-Type', 'text/plain')
+        .send(
+          '<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"/>',
+        )
+        .expect(200);
+      const indexIncarcare = /index_incarcare="(\d+)"/.exec(
+        uploadResponse.text,
+      )?.[1];
+
+      const statusResponse = await request(app.getHttpServer())
+        .get(`/prod/FCTEL/rest/stareMesaj?id_incarcare=${indexIncarcare}`)
+        .set('Authorization', `Bearer ${ionToken}`)
+        .expect(200);
+      const messageId = /id_descarcare="([^"]+)"/.exec(
+        statusResponse.text,
+      )?.[1];
+      expect(messageId).toBeTruthy();
+
+      const messages = await request(app.getHttpServer())
+        .get('/developer-portal/api/internal/messages')
+        .expect(200);
+      const uploaded = (
+        messages.body.messages as Array<{
+          id: string;
+          supplier: { numericCui: string };
+          customer: { numericCui: string };
+        }>
+      ).find((message) => message.id === messageId);
+
+      expect(uploaded?.supplier.numericCui).toBe('89123404');
+      expect(uploaded?.customer.numericCui).toBe('89123412');
 
       await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
     });
