@@ -269,10 +269,7 @@ export class GetUploadStatusHandler implements IQueryHandler<
       return;
     }
 
-    const companies = this.simulationEngine.getKnownCompanies();
-    const customer = companies.find(
-      (c) => c.numericCui !== supplierProfile.numericCui,
-    ) ?? supplierProfile;
+    const customer = this.trafficGenerator.pickUploadCustomer(supplierProfile);
 
     const amount = 1000 + Math.floor(Math.random() * 9000);
     const messageId = await this.trafficGenerator.createMessageFromUpload(

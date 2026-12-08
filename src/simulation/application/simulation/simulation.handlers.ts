@@ -103,7 +103,8 @@ export class SeedSimulationCompaniesHandler implements ICommandHandler<
   constructor(private readonly simulationEngine: SimulationEngineService) {}
 
   /**
-   * Seeds companies and returns a summary of changes.
+   * Seeds companies as invoice counterparties and returns a summary of
+   * changes. A CUI that fails the checksum rejects the whole batch.
    *
    * @param command Company seed payload.
    * @returns Seeded entities and current total known companies.
@@ -112,7 +113,9 @@ export class SeedSimulationCompaniesHandler implements ICommandHandler<
     seeded: SimulationTypes.CompanyProfile[];
     totalKnownCompanies: number;
   }> {
-    const seeded = this.simulationEngine.seedCompanies(command.companies);
+    const seeded = this.simulationEngine.seedCompanies(command.companies, {
+      counterparty: true,
+    });
 
     return {
       seeded,

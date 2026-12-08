@@ -211,6 +211,106 @@ describe('TrafficGeneratorService', () => {
     expect(generated.length).toBeGreaterThan(0);
   });
 
+  it('names only seeded counterparties as suppliers of generated received invoices', async () => {
+    simulationEngine.loadSeedPreset('anaf-large');
+    const registered = simulationEngine.seedCompanies(
+      [
+        {
+          cui: 'RO89123404',
+          name: 'Atelierul Fictiv de Test SRL',
+          address: 'Str. Inventata 7, Cluj-Napoca',
+          city: 'Cluj-Napoca',
+          county: 'Cluj',
+          vatPayer: true,
+        },
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          address: 'Str. Nicaieri 3, Iasi',
+          city: 'Iasi',
+          county: 'Iasi',
+          vatPayer: false,
+        },
+        {
+          cui: 'RO89123420',
+          name: 'Depozitul Nascocit SRL',
+          address: 'Str. Absenta 9, Brasov',
+          city: 'Brasov',
+          county: 'Brasov',
+          vatPayer: true,
+        },
+      ],
+      { counterparty: true },
+    );
+    const registeredCuis = new Set(registered.map((c) => c.numericCui));
+    const builtInCuis = new Set(
+      simulationEngine
+        .getKnownCompanies()
+        .filter((c) => !registeredCuis.has(c.numericCui))
+        .map((c) => c.numericCui),
+    );
+    simulationEngine.updateConfig({
+      autoGenerateTraffic: true,
+      trafficProbability: 1,
+    });
+
+    for (const draw of [0, 0.2, 0.4, 0.6, 0.8, 0.99]) {
+      jest.spyOn(Math, 'random').mockReturnValue(draw);
+      await service.listMessages('RO89123404', 1, 'P');
+      jest.restoreAllMocks();
+    }
+
+    const received = await service.listMessages('RO89123404', 1, 'P');
+    expect(received.length).toBeGreaterThan(0);
+    for (const message of received) {
+      expect(registeredCuis.has(message.supplier.numericCui)).toBe(true);
+      expect(builtInCuis.has(message.supplier.numericCui)).toBe(false);
+      expect(message.supplier.numericCui).not.toBe('89123404');
+    }
+    expect(
+      new Set(received.map((message) => message.supplier.numericCui)),
+    ).toEqual(new Set(['89123412', '89123420']));
+  });
+
+  it('names only a seeded counterparty, never the supplier, as the customer of an uploaded invoice', () => {
+    simulationEngine.loadSeedPreset('anaf-large');
+    const [supplier, other] = simulationEngine.seedCompanies(
+      [
+        {
+          cui: 'RO89123404',
+          name: 'Atelierul Fictiv de Test SRL',
+          address: 'Str. Inventata 7, Cluj-Napoca',
+          city: 'Cluj-Napoca',
+          county: 'Cluj',
+          vatPayer: true,
+        },
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          address: 'Str. Nicaieri 3, Iasi',
+          city: 'Iasi',
+          county: 'Iasi',
+          vatPayer: false,
+        },
+      ],
+      { counterparty: true },
+    );
+
+    expect(service.pickUploadCustomer(supplier).numericCui).toBe(
+      other.numericCui,
+    );
+  });
+
+  it('keeps the first other known company as the upload customer when none is seeded as a counterparty', () => {
+    const supplier = simulationEngine.getCompany('RO10079193');
+    if (!supplier) throw new Error('core preset company missing');
+    const expected = simulationEngine
+      .getKnownCompanies()
+      .find((c) => c.numericCui !== supplier.numericCui);
+
+    expect(service.pickUploadCustomer(supplier)).toEqual(expected);
+  });
+
   it('seeds startup messages when bootstrap preset is enabled', async () => {
     process.env.ANAF_MOCK_BOOTSTRAP_PRESET = 'anaf-core';
 

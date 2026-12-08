@@ -11,10 +11,10 @@ export class UpdateIdentityOwnershipRequestDto {
    */
   @IsArray()
   @IsString({ each: true })
-  @Matches(/^RO?\d{2,10}$/i, {
+  @Matches(/^(RO)?\d{2,10}$/i, {
     each: true,
     message:
-      'Each value in authorizedCuis must be a Romanian CIF format like RO10000008.',
+      'Each value in authorizedCuis must be a Romanian CIF format like RO10000008 or 10000008.',
   })
   authorizedCuis!: string[];
 }

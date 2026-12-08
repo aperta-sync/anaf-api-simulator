@@ -45,9 +45,15 @@ export class SimulationCommandHttpController {
   @Post('seed')
   @ApiOperation({
     summary: 'Seed custom companies',
-    description: 'Registers one or more custom company profiles into the mock\'s in-memory company registry. Useful for loading specific CUIs for testing.',
+    description:
+      'Registers one or more custom company profiles into the mock\'s in-memory company registry, updating any CUI already present, so the VAT lookup answers each CUI with this name, address and VAT status. ' +
+      'Once any company is seeded here, generated received invoices name only seeded companies as suppliers, and uploaded invoices name a seeded company as the customer. Built-in presets and bootstrap CUIs never do.',
   })
   @ApiResponse({ status: 201, description: 'Seed summary — number of companies added' })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad Request — a CUI fails the checksum; nothing is seeded',
+  })
   async seedCompanies(@Body() dto: SeedCompaniesRequestDto) {
     return this.commandBus.execute(
       new SeedSimulationCompaniesCommand(dto.companies),

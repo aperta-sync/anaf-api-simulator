@@ -444,7 +444,39 @@ export class TrafficGeneratorService implements OnModuleInit {
   }
 
   /**
-   * Picks a supplier company distinct from beneficiary.
+   * Picks the customer of an uploaded invoice: the first counterparty other
+   * than the supplier, or the supplier itself when there is none.
+   *
+   * @param supplier Uploading company profile.
+   * @returns Customer profile.
+   */
+  pickUploadCustomer(
+    supplier: SimulationTypes.CompanyProfile,
+  ): SimulationTypes.CompanyProfile {
+    return (
+      this.counterpartyPool().find(
+        (company) => company.numericCui !== supplier.numericCui,
+      ) ?? supplier
+    );
+  }
+
+  /**
+   * Companies a generated or uploaded invoice may name as its counterparty.
+   * Once any company has been seeded through `POST /simulation/seed`, only
+   * those companies, so an invoice never names a preset or synthetic company.
+   *
+   * @returns Seeded counterparties when there are any, otherwise all known ones.
+   */
+  private counterpartyPool(): SimulationTypes.CompanyProfile[] {
+    const registered = this.simulationEngine.getRegisteredCompanies();
+    return registered.length > 0
+      ? registered
+      : this.simulationEngine.getKnownCompanies();
+  }
+
+  /**
+   * Picks a supplier company distinct from beneficiary, from the
+   * counterparty pool.
    *
    * @param cifBeneficiar Beneficiary numeric CUI.
    * @returns Supplier profile when available.
@@ -452,9 +484,9 @@ export class TrafficGeneratorService implements OnModuleInit {
   private pickSupplier(
     cifBeneficiar: string,
   ): SimulationTypes.CompanyProfile | undefined {
-    const candidates = this.simulationEngine
-      .getKnownCompanies()
-      .filter((company) => company.numericCui !== cifBeneficiar);
+    const candidates = this.counterpartyPool().filter(
+      (company) => company.numericCui !== cifBeneficiar,
+    );
 
     if (!candidates.length) {
       return undefined;
