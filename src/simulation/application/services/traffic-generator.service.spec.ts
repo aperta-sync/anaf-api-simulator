@@ -211,31 +211,37 @@ describe('TrafficGeneratorService', () => {
     expect(generated.length).toBeGreaterThan(0);
   });
 
-  it('names only registered companies as suppliers of generated received invoices', async () => {
+  it('names only seeded counterparties as suppliers of generated received invoices', async () => {
     simulationEngine.loadSeedPreset('anaf-large');
-    const registered = simulationEngine.registerCompanies([
-      {
-        cui: 'RO89123404',
-        name: 'Atelierul Fictiv de Test SRL',
-        address: 'Str. Inventata 7, Cluj-Napoca',
-        city: 'Cluj-Napoca',
-        vatPayer: true,
-      },
-      {
-        cui: '89123412',
-        name: 'Brutaria Imaginara SRL',
-        address: 'Str. Nicaieri 3, Iasi',
-        city: 'Iasi',
-        vatPayer: false,
-      },
-      {
-        cui: 'RO89123420',
-        name: 'Depozitul Nascocit SRL',
-        address: 'Str. Absenta 9, Brasov',
-        city: 'Brasov',
-        vatPayer: true,
-      },
-    ]);
+    const registered = simulationEngine.seedCompanies(
+      [
+        {
+          cui: 'RO89123404',
+          name: 'Atelierul Fictiv de Test SRL',
+          address: 'Str. Inventata 7, Cluj-Napoca',
+          city: 'Cluj-Napoca',
+          county: 'Cluj',
+          vatPayer: true,
+        },
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          address: 'Str. Nicaieri 3, Iasi',
+          city: 'Iasi',
+          county: 'Iasi',
+          vatPayer: false,
+        },
+        {
+          cui: 'RO89123420',
+          name: 'Depozitul Nascocit SRL',
+          address: 'Str. Absenta 9, Brasov',
+          city: 'Brasov',
+          county: 'Brasov',
+          vatPayer: true,
+        },
+      ],
+      { counterparty: true },
+    );
     const registeredCuis = new Set(registered.map((c) => c.numericCui));
     const builtInCuis = new Set(
       simulationEngine
@@ -266,31 +272,36 @@ describe('TrafficGeneratorService', () => {
     ).toEqual(new Set(['89123412', '89123420']));
   });
 
-  it('names only a registered company, never the supplier, as the customer of an uploaded invoice', () => {
+  it('names only a seeded counterparty, never the supplier, as the customer of an uploaded invoice', () => {
     simulationEngine.loadSeedPreset('anaf-large');
-    const [supplier, other] = simulationEngine.registerCompanies([
-      {
-        cui: 'RO89123404',
-        name: 'Atelierul Fictiv de Test SRL',
-        address: 'Str. Inventata 7, Cluj-Napoca',
-        city: 'Cluj-Napoca',
-        vatPayer: true,
-      },
-      {
-        cui: '89123412',
-        name: 'Brutaria Imaginara SRL',
-        address: 'Str. Nicaieri 3, Iasi',
-        city: 'Iasi',
-        vatPayer: false,
-      },
-    ]);
+    const [supplier, other] = simulationEngine.seedCompanies(
+      [
+        {
+          cui: 'RO89123404',
+          name: 'Atelierul Fictiv de Test SRL',
+          address: 'Str. Inventata 7, Cluj-Napoca',
+          city: 'Cluj-Napoca',
+          county: 'Cluj',
+          vatPayer: true,
+        },
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          address: 'Str. Nicaieri 3, Iasi',
+          city: 'Iasi',
+          county: 'Iasi',
+          vatPayer: false,
+        },
+      ],
+      { counterparty: true },
+    );
 
     expect(service.pickUploadCustomer(supplier).numericCui).toBe(
       other.numericCui,
     );
   });
 
-  it('keeps the first other known company as the upload customer when none is registered', () => {
+  it('keeps the first other known company as the upload customer when none is seeded as a counterparty', () => {
     const supplier = simulationEngine.getCompany('RO10079193');
     if (!supplier) throw new Error('core preset company missing');
     const expected = simulationEngine

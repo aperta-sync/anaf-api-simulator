@@ -98,18 +98,114 @@ describe('SimulationEngineService', () => {
     await service.onModuleInit();
 
     expect(() =>
-      service.seedCompany({
-        cui: 'RO111',
-        name: 'Invalid Co',
-        city: 'Bucuresti',
-        county: 'Bucuresti',
-        address: 'Str. Test 1, Bucuresti',
-        vatPayer: true,
-      }),
+      service.seedCompany(
+        {
+          cui: 'RO111',
+          name: 'Invalid Co',
+          city: 'Bucuresti',
+          county: 'Bucuresti',
+          address: 'Str. Test 1, Bucuresti',
+          vatPayer: true,
+        },
+        { counterparty: false },
+      ),
     ).toThrow(BadRequestException);
   });
 
-  it('keeps registered companies, and that they were registered, across a restart', async () => {
+  it('rejects a batch with one CUI failing the checksum and seeds none of it', async () => {
+    const service = buildService();
+    await service.onModuleInit();
+    service.updateConfig({ strictVatLookup: true });
+
+    expect(() =>
+      service.seedCompanies(
+        [
+          {
+            cui: '89123447',
+            name: 'Nu Trebuie Inregistrata SRL',
+            city: 'Iasi',
+            county: 'Iasi',
+            address: 'Str. Nicaieri 3, Iasi',
+          },
+          {
+            cui: 'RO89123405',
+            name: 'Cifra De Control Gresita SRL',
+            city: 'Iasi',
+            county: 'Iasi',
+            address: 'Str. Nicaieri 5, Iasi',
+          },
+        ],
+        { counterparty: true },
+      ),
+    ).toThrow(BadRequestException);
+
+    expect(service.getCompany('89123447')).toBeUndefined();
+    expect(service.getRegisteredCompanies()).toEqual([]);
+  });
+
+  it('counts only counterparty seeds, never presets or bootstrap CUIs, as counterparties', async () => {
+    process.env.ANAF_MOCK_BOOTSTRAP_PRESET = 'anaf-core';
+    process.env.ANAF_MOCK_BOOTSTRAP_CUIS = 'RO89123439';
+    const service = buildService();
+    await service.onModuleInit();
+    service.loadSeedPreset('anaf-large');
+
+    expect(service.getCompany('RO89123439')).toBeDefined();
+    expect(service.getRegisteredCompanies()).toEqual([]);
+
+    service.seedCompanies(
+      [
+        {
+          cui: 'RO89123404',
+          name: 'Atelierul Fictiv de Test SRL',
+          city: 'Cluj-Napoca',
+          county: 'Cluj',
+          address: 'Str. Inventata 7, Cluj-Napoca',
+        },
+      ],
+      { counterparty: true },
+    );
+    service.loadSeedPreset('anaf-large');
+
+    expect(
+      service.getRegisteredCompanies().map((company) => company.cui),
+    ).toEqual(['RO89123404']);
+  });
+
+  it('takes a seeded CUI out of the counterparties when a preset reload overwrites it', async () => {
+    const service = buildService();
+    await service.onModuleInit();
+    service.seedCompanies(
+      [
+        {
+          cui: 'RO10000008',
+          name: 'Firma Suprascrisa SRL',
+          city: 'Iasi',
+          county: 'Iasi',
+          address: 'Str. Nicaieri 3, Iasi',
+        },
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          city: 'Iasi',
+          county: 'Iasi',
+          address: 'Str. Nicaieri 3, Iasi',
+        },
+      ],
+      { counterparty: true },
+    );
+
+    service.loadSeedPreset('anaf-core');
+
+    expect(service.getCompany('RO10000008')?.name).not.toBe(
+      'Firma Suprascrisa SRL',
+    );
+    expect(
+      service.getRegisteredCompanies().map((company) => company.cui),
+    ).toEqual(['RO89123412']);
+  });
+
+  it('keeps seeded counterparties, and that they are counterparties, across a restart', async () => {
     const saved = new Map<string, unknown>();
     const store = {
       readJson: async (key: string) => saved.get(key),
@@ -123,15 +219,19 @@ describe('SimulationEngineService', () => {
       store,
     );
     await first.onModuleInit();
-    first.registerCompanies([
-      {
-        cui: '89123412',
-        name: 'Brutaria Imaginara SRL',
-        address: 'Str. Nicaieri 3, Iasi',
-        city: 'Iasi',
-        vatPayer: false,
-      },
-    ]);
+    first.seedCompanies(
+      [
+        {
+          cui: '89123412',
+          name: 'Brutaria Imaginara SRL',
+          address: 'Str. Nicaieri 3, Iasi',
+          city: 'Iasi',
+          county: 'Iasi',
+          vatPayer: false,
+        },
+      ],
+      { counterparty: true },
+    );
     await new Promise((resolve) => setImmediate(resolve));
 
     const restarted = new SimulationEngineService(

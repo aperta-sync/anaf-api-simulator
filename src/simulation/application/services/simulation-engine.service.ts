@@ -16,6 +16,18 @@ interface PersistedSimulationRuntimeState {
 }
 
 /**
+ * How a company enters the registry.
+ */
+export interface SeedCompanyOptions {
+  /**
+   * True for companies seeded through `POST /simulation/seed`: they become the
+   * counterparties of generated and uploaded invoices. False for built-in
+   * presets and `ANAF_MOCK_BOOTSTRAP_CUIS`, which never do.
+   */
+  counterparty: boolean;
+}
+
+/**
  * Core simulation state manager for company registry, VAT behavior and runtime settings.
  */
 @Injectable()
@@ -152,7 +164,10 @@ export class SimulationEngineService implements OnModuleInit {
     string,
     SimulationTypes.CompanyProfile
   >();
-  /** Numeric CUIs registered through the internal endpoint, as opposed to presets or bootstrap. */
+  /**
+   * Numeric CUIs seeded through `POST /simulation/seed`, as opposed to presets
+   * or bootstrap. These are the invoice counterparty pool.
+   */
   private readonly registeredCuis = new Set<string>();
 
   private simulationConfig: SimulationTypes.SimulationConfig;
@@ -189,7 +204,10 @@ export class SimulationEngineService implements OnModuleInit {
 
     if (!this.registry.size) {
       for (const company of SimulationEngineService.CORE_PRESET_COMPANIES) {
-        this.seedCompanyInternal(company, false);
+        this.seedCompanyInternal(company, {
+          persist: false,
+          counterparty: false,
+        });
       }
     }
 
@@ -281,42 +299,16 @@ export class SimulationEngineService implements OnModuleInit {
   }
 
   /**
-   * Seeds multiple companies at once.
+   * Seeds multiple companies at once, updating any already present. The whole
+   * batch is checked first, so a CUI that fails the checksum seeds none of it.
    *
    * @param companies Company seed payloads.
+   * @param options Whether the companies become invoice counterparties.
    * @returns Persisted company profiles.
    */
   seedCompanies(
     companies: SimulationTypes.SeedCompanyRequest[],
-  ): SimulationTypes.CompanyProfile[] {
-    const seeded = companies.map((company) =>
-      this.seedCompanyInternal(company, false),
-    );
-    this.persistRuntimeStateAsync();
-    return seeded;
-  }
-
-  /**
-   * Seeds one company profile into the registry.
-   *
-   * @param company Company seed payload.
-   * @returns Persisted company profile.
-   */
-  seedCompany(
-    company: SimulationTypes.SeedCompanyRequest,
-  ): SimulationTypes.CompanyProfile {
-    return this.seedCompanyInternal(company, true);
-  }
-
-  /**
-   * Registers companies, or updates them when already present. The whole
-   * batch is checked first, so an invalid CUI registers none of it.
-   *
-   * @param companies Company registration payloads.
-   * @returns Registered company profiles.
-   */
-  registerCompanies(
-    companies: SimulationTypes.RegisterCompanyRequest[],
+    options: SeedCompanyOptions,
   ): SimulationTypes.CompanyProfile[] {
     const invalid = companies.find(
       (company) => !this.isValidRomanianCui(company.cui),
@@ -327,22 +319,32 @@ export class SimulationEngineService implements OnModuleInit {
       );
     }
 
-    const registered = companies.map((company) => {
-      const profile = this.seedCompanyInternal(
-        { ...company, county: company.county ?? '' },
-        false,
-      );
-      this.registeredCuis.add(profile.numericCui);
-      return profile;
-    });
+    const seeded = companies.map((company) =>
+      this.seedCompanyInternal(company, { ...options, persist: false }),
+    );
     this.persistRuntimeStateAsync();
-    return registered;
+    return seeded;
   }
 
   /**
-   * Returns the companies registered through the internal endpoint.
+   * Seeds one company profile into the registry.
    *
-   * @returns Registered company profiles, in registration order.
+   * @param company Company seed payload.
+   * @param options Whether the company becomes an invoice counterparty.
+   * @returns Persisted company profile.
+   */
+  seedCompany(
+    company: SimulationTypes.SeedCompanyRequest,
+    options: SeedCompanyOptions,
+  ): SimulationTypes.CompanyProfile {
+    return this.seedCompanyInternal(company, { ...options, persist: true });
+  }
+
+  /**
+   * Returns the companies seeded as invoice counterparties, that is through
+   * `POST /simulation/seed`.
+   *
+   * @returns Counterparty company profiles, in seeding order.
    */
   getRegisteredCompanies(): SimulationTypes.CompanyProfile[] {
     return [...this.registeredCuis]
@@ -390,7 +392,7 @@ export class SimulationEngineService implements OnModuleInit {
         ? this.buildLargePresetCompanies()
         : SimulationEngineService.CORE_PRESET_COMPANIES;
 
-    const seeded = this.seedCompanies(payload);
+    const seeded = this.seedCompanies(payload, { counterparty: false });
     this.logger.log(
       `Loaded seed preset ${preset} (${seeded.length} company profiles).`,
     );
@@ -789,8 +791,7 @@ export class SimulationEngineService implements OnModuleInit {
     const county = String(candidate.county ?? '').trim();
     const address = String(candidate.address ?? '').trim();
 
-    // A registered company may have no county.
-    if (!name || !city || !address) {
+    if (!name || !city || !county || !address) {
       return undefined;
     }
 
@@ -873,20 +874,24 @@ export class SimulationEngineService implements OnModuleInit {
         countryCode: generated.countryCode,
         vatPayer: generated.vatPayer,
       },
-      false,
+      { persist: false, counterparty: false },
     );
   }
 
   /**
    * Seeds one company profile into the registry with optional persistence.
+   * A company seeded as a counterparty joins the counterparty pool; any other
+   * seed of the same CUI (a preset reload, say) replaces its details and so
+   * takes it out of the pool.
    *
    * @param company Company seed payload.
-   * @param persist Whether to persist runtime state after mutation.
+   * @param options Whether to persist runtime state after mutation, and
+   *   whether the company becomes an invoice counterparty.
    * @returns Persisted company profile.
    */
   private seedCompanyInternal(
     company: SimulationTypes.SeedCompanyRequest,
-    persist: boolean,
+    { persist, counterparty }: SeedCompanyOptions & { persist: boolean },
   ): SimulationTypes.CompanyProfile {
     if (!this.isValidRomanianCui(company.cui)) {
       throw new BadRequestException(
@@ -909,6 +914,11 @@ export class SimulationEngineService implements OnModuleInit {
 
     this.registry.set(normalized.numeric, seededProfile);
     this.generatedCompanies.delete(normalized.numeric);
+    if (counterparty) {
+      this.registeredCuis.add(normalized.numeric);
+    } else {
+      this.registeredCuis.delete(normalized.numeric);
+    }
 
     if (persist) {
       this.persistRuntimeStateAsync();

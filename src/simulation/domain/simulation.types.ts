@@ -66,19 +66,6 @@ export namespace SimulationTypes {
     vatPayer?: boolean;
   }
 
-  /**
-   * A company registered through the internal developer-portal endpoint.
-   * Unlike a seed, the county may be unknown.
-   */
-  export interface RegisterCompanyRequest {
-    cui: string;
-    name: string;
-    address: string;
-    city: string;
-    county?: string;
-    vatPayer?: boolean;
-  }
-
   export interface SeedPresetSummary {
     preset: SeedPresetName;
     seededCompanies: number;

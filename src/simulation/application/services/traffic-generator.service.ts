@@ -462,10 +462,10 @@ export class TrafficGeneratorService implements OnModuleInit {
 
   /**
    * Companies a generated or uploaded invoice may name as its counterparty.
-   * Once any company has been registered, only registered companies, so an
-   * invoice never names a preset or synthetic company.
+   * Once any company has been seeded through `POST /simulation/seed`, only
+   * those companies, so an invoice never names a preset or synthetic company.
    *
-   * @returns Registered companies when there are any, otherwise all known ones.
+   * @returns Seeded counterparties when there are any, otherwise all known ones.
    */
   private counterpartyPool(): SimulationTypes.CompanyProfile[] {
     const registered = this.simulationEngine.getRegisteredCompanies();

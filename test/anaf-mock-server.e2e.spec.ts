@@ -638,12 +638,14 @@ describe('AnafMockServer (e2e)', () => {
     expect(response.text).toContain('errorMessage=');
   });
 
-  describe('company registration', () => {
+  describe('seeded companies as invoice counterparties', () => {
+    // Fictitious companies; each CUI passes the checksum.
     const vatPayer = {
       cui: 'RO89123404',
       name: 'Atelierul Fictiv de Test SRL',
       address: 'Str. Inventata 7, Cluj-Napoca',
       city: 'Cluj-Napoca',
+      county: 'Cluj',
       vatPayer: true,
     };
     const nonPayer = {
@@ -651,11 +653,27 @@ describe('AnafMockServer (e2e)', () => {
       name: 'Brutaria Imaginara SRL',
       address: 'Str. Nicaieri 3, Iasi',
       city: 'Iasi',
+      county: 'Iasi',
       vatPayer: false,
     };
+    const thirdParty = {
+      cui: 'RO89123420',
+      name: 'Depozitul Nascocit SRL',
+      address: 'Str. Absenta 9, Brasov',
+      city: 'Brasov',
+      county: 'Brasov',
+      vatPayer: true,
+    };
+    const builtInCuis = [
+      '10000008',
+      '10079193',
+      '10158386',
+      '10237579',
+      '10316761',
+    ];
 
-    it('answers the VAT lookup for a registered company with its name, address and VAT status', async () => {
-      await registerCompanies([vatPayer, nonPayer]).expect(200);
+    it('answers the VAT lookup for a seeded company with its name, address and VAT status', async () => {
+      await seedCompanies([vatPayer, nonPayer]).expect(201);
 
       const response = await request(app.getHttpServer())
         .post('/api/PlatitorTvaRest/v9/tva')
@@ -682,11 +700,10 @@ describe('AnafMockServer (e2e)', () => {
       expect(nonPayerRecord.inregistrare_scop_Tva.scpTVA).toBe(false);
     });
 
-    it('updates an already registered company instead of failing', async () => {
-      await registerCompanies([vatPayer]).expect(200);
-      await registerCompanies([
+    it('updates an already seeded company instead of failing', async () => {
+      await seedCompanies([
         { ...vatPayer, name: 'Atelierul Fictiv Redenumit SRL' },
-      ]).expect(200);
+      ]).expect(201);
 
       const response = await request(app.getHttpServer())
         .post('/api/PlatitorTvaRest/v9/tva')
@@ -697,19 +714,19 @@ describe('AnafMockServer (e2e)', () => {
         'Atelierul Fictiv Redenumit SRL',
       );
 
-      await registerCompanies([vatPayer]).expect(200);
+      await seedCompanies([vatPayer]).expect(201);
     });
 
-    it('rejects a batch with a CUI that fails the checksum and registers none of it', async () => {
+    it('rejects a batch with a CUI that fails the checksum and seeds none of it', async () => {
       // 89123447 passes the checksum; RO89123405 fails it (RO89123404 passes).
       const validBatchMate = '89123447';
       const failsChecksum = 'RO89123405';
-      await registerCompanies([
-        { ...nonPayer, cui: validBatchMate, name: 'Nu Trebuie Inregistrata SRL' },
+      await seedCompanies([
+        { ...nonPayer, cui: validBatchMate, name: 'Nu Trebuie Seeduita SRL' },
         { ...vatPayer, cui: failsChecksum },
       ]).expect(400);
 
-      // Strict mode, so the valid batch-mate is found only if it was registered.
+      // Strict mode, so the valid batch-mate is found only if it was seeded.
       await updateConfig({ strictVatLookup: true });
       const response = await request(app.getHttpServer())
         .post('/api/PlatitorTvaRest/v9/tva')
@@ -721,8 +738,7 @@ describe('AnafMockServer (e2e)', () => {
       expect(response.body.notFound).toEqual([validBatchMate]);
     });
 
-    it('returns an unregistered checksum-valid CUI as notFound while registered and built-in CUIs are found', async () => {
-      await registerCompanies([vatPayer]).expect(200);
+    it('returns an unseeded checksum-valid CUI as notFound in strict mode while seeded and built-in CUIs are found', async () => {
       await updateConfig({ strictVatLookup: true });
 
       const response = await request(app.getHttpServer())
@@ -745,9 +761,7 @@ describe('AnafMockServer (e2e)', () => {
       ).toEqual([89123404, 10000008]);
     });
 
-    it('lets the ownership endpoint grant registered CUIs, with or without the RO prefix', async () => {
-      await registerCompanies([vatPayer, nonPayer]).expect(200);
-
+    it('lets the ownership endpoint grant seeded CUIs, with or without the RO prefix', async () => {
       const response = await request(app.getHttpServer())
         .patch(
           '/developer-portal/api/internal/identities/id_ion_popescu/ownership',
@@ -771,8 +785,7 @@ describe('AnafMockServer (e2e)', () => {
       await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
     });
 
-    it('names a registered company other than the supplier as the customer of an uploaded invoice', async () => {
-      await registerCompanies([vatPayer, nonPayer]).expect(200);
+    it('names a seeded company other than the supplier as the customer of an uploaded invoice', async () => {
       await updateIdentityOwnership('id_ion_popescu', [vatPayer.cui]);
       const ionToken = await issueAccessTokenForIdentity('id_ion_popescu');
 
@@ -797,33 +810,100 @@ describe('AnafMockServer (e2e)', () => {
       )?.[1];
       expect(messageId).toBeTruthy();
 
-      const messages = await request(app.getHttpServer())
-        .get('/developer-portal/api/internal/messages')
-        .expect(200);
-      const uploaded = (
-        messages.body.messages as Array<{
-          id: string;
-          supplier: { numericCui: string };
-          customer: { numericCui: string };
-        }>
-      ).find((message) => message.id === messageId);
+      const uploaded = (await listInternalMessages()).find(
+        (message) => message.id === messageId,
+      );
 
       expect(uploaded?.supplier.numericCui).toBe('89123404');
       expect(uploaded?.customer.numericCui).toBe('89123412');
 
       await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
     });
+
+    it('names only seeded companies as suppliers of generated invoices, and a preset reload does not change that', async () => {
+      await seedCompanies([thirdParty]).expect(201);
+      const counterparties = new Set(['89123412', '89123420']);
+
+      await updateIdentityOwnership('id_ion_popescu', [vatPayer.cui]);
+      const ionToken = await issueAccessTokenForIdentity('id_ion_popescu');
+      await updateConfig({ autoGenerateTraffic: true, trafficProbability: 1 });
+
+      // Only the messages these calls generate: a preset load also adds its
+      // own fixed traffic, which may name any known company.
+      const generateAndCollectSuppliers = async (): Promise<string[]> => {
+        const before = new Set(
+          (await listInternalMessages()).map((message) => message.id),
+        );
+        for (let call = 0; call < 6; call += 1) {
+          await request(app.getHttpServer())
+            .get(
+              `/prod/FCTEL/rest/listaMesajeFactura?cif=${vatPayer.cui}&zile=30&filtru=P`,
+            )
+            .set('Authorization', `Bearer ${ionToken}`)
+            .expect(200);
+        }
+        return (await listInternalMessages())
+          .filter((message) => !before.has(message.id))
+          .filter((message) => message.customer.numericCui === '89123404')
+          .map((message) => message.supplier.numericCui);
+      };
+
+      try {
+        const suppliers = await generateAndCollectSuppliers();
+        expect(suppliers.length).toBeGreaterThan(0);
+        for (const supplier of suppliers) {
+          expect(counterparties.has(supplier)).toBe(true);
+        }
+
+        // Loading a preset adds built-in companies, but they never become
+        // counterparties.
+        await request(app.getHttpServer())
+          .post('/simulation/seed/preset')
+          .send({ preset: 'anaf-large' })
+          .expect(201);
+
+        const afterPreset = await generateAndCollectSuppliers();
+        expect(afterPreset.length).toBeGreaterThan(0);
+        for (const supplier of afterPreset) {
+          expect(counterparties.has(supplier)).toBe(true);
+          expect(builtInCuis).not.toContain(supplier);
+        }
+      } finally {
+        await updateConfig({
+          autoGenerateTraffic: false,
+          trafficProbability: 0.35,
+        });
+        await updateIdentityOwnership('id_ion_popescu', ['RO10000008']);
+      }
+    });
   });
 
   /**
-   * Registers companies through the internal developer-portal endpoint.
-   * @param companies Company registration payloads.
+   * Seeds companies through POST /simulation/seed.
+   * @param companies Company seed payloads.
    * @returns The pending supertest request.
    */
-  function registerCompanies(companies: Array<Record<string, unknown>>) {
+  function seedCompanies(companies: Array<Record<string, unknown>>) {
     return request(app.getHttpServer())
-      .post('/developer-portal/api/internal/companies')
+      .post('/simulation/seed')
       .send({ companies });
+  }
+
+  /**
+   * Lists every stored message through the developer-portal inspector.
+   * @returns The stored messages with their supplier and customer.
+   */
+  async function listInternalMessages(): Promise<
+    Array<{
+      id: string;
+      supplier: { numericCui: string };
+      customer: { numericCui: string };
+    }>
+  > {
+    const response = await request(app.getHttpServer())
+      .get('/developer-portal/api/internal/messages')
+      .expect(200);
+    return response.body.messages;
   }
 
   /**
